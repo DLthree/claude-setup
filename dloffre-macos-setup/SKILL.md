@@ -18,6 +18,7 @@ The target machine might be brand new, partially configured, or fully set up. Sa
 | Natural scrolling off | `defaults write NSGlobalDomain com.apple.swipescrolldirection` |
 | Three-finger drag | `defaults write` to trackpad domains |
 | Keyboard repeat: minimal delay, max speed | `defaults write NSGlobalDomain KeyRepeat / InitialKeyRepeat` |
+| `git st` alias for `git status` | `git config --global alias.st status` |
 | Google Chrome | `brew install --cask google-chrome` |
 | oh-my-zsh | Official curl installer |
 | Catppuccin Mocha — Ghostty | `theme = catppuccin-mocha` in `~/.config/ghostty/config` |
@@ -32,25 +33,25 @@ Detect what's already configured. Build a summary of what's present vs missing.
 
 **Timezone:**
 ```bash
-sudo systemsetup -gettimezone
+readlink /etc/localtime | sed 's|.*/zoneinfo/||'
 ```
-Look for `America/Denver`.
+Look for `America/Denver`. (Don't use `systemsetup -gettimezone` for the audit — it requires sudo and will silently fail in non-interactive contexts. Reading the symlink is sudo-free.)
 
 **Caps Lock remap (built-in keyboard):**
-1. Find the built-in keyboard's vendor and product IDs:
+
+On Apple Silicon, the built-in keyboard sits on the SPI bus and reports `VendorID=0`, `ProductID=0` via IOKit. The corresponding defaults key is `com.apple.keyboard.modifiermapping.0-0-0`. Intel Macs are different (real USB IDs) but this skill is currently only verified on Apple Silicon — flag it for the user if `uname -m` returns `x86_64` so they know the path below may need adjustment.
+
+1. Sanity-check that the built-in keyboard is present:
    ```bash
-   ioreg -p IOUSB -c IOHIDDevice -r -l | grep -B 5 "Apple Internal Keyboard" | grep -E '"(idVendor|idProduct)"'
+   hidutil list 2>/dev/null | grep -E "Apple Internal Keyboard"
    ```
-   Or, more reliably across Apple Silicon Macs (where the keyboard is on the SPI bus, not USB):
-   ```bash
-   ioreg -p IOHID -l | grep -E "Apple Internal Keyboard|VendorID|ProductID" | head -40
-   ```
-   Apple Silicon built-in keyboards are typically vendor `1452` (0x05ac). Product IDs vary by model.
+   You should see at least one row. If you don't, abort and ask the user — something is unusual about this machine's HID setup.
+
 2. Check the current remap:
    ```bash
-   defaults -currentHost read NSGlobalDomain com.apple.keyboard.modifiermapping.<vendor>-<product>-0 2>/dev/null
+   defaults -currentHost read -g com.apple.keyboard.modifiermapping.0-0-0 2>/dev/null
    ```
-   A correctly-configured remap will show an array where `HIDKeyboardModifierMappingSrc = 30064771129` (0x700000039, Caps Lock) maps to `HIDKeyboardModifierMappingDst = 30064771296` (0x7000000E0, Left Control).
+   A correctly-configured remap will show an array where `HIDKeyboardModifierMappingSrc = 30064771129` (0x700000039, Caps Lock) maps to `HIDKeyboardModifierMappingDst = 30064771296` (0x7000000E0, Left Control). No output means no remap is set.
 
 **Natural scrolling:**
 ```bash
@@ -72,6 +73,12 @@ defaults read NSGlobalDomain InitialKeyRepeat # target: 15 (or 10)
 ```
 Lower values = faster. The System Settings GUI minimums are 2 and 15 respectively; `defaults` accepts lower.
 
+**Git `st` alias:**
+```bash
+git config --global --get alias.st
+```
+Should print `status`. Empty output means it's not configured.
+
 **Chrome:**
 ```bash
 test -d "/Applications/Google Chrome.app" && echo installed || echo MISSING
@@ -81,6 +88,12 @@ test -d "/Applications/Google Chrome.app" && echo installed || echo MISSING
 ```bash
 test -d "$HOME/.oh-my-zsh" && echo installed || echo MISSING
 ```
+
+**Pre-existing `~/.zshrc` content (important — see OMZ install step below):**
+```bash
+test -f ~/.zshrc && echo "--- current .zshrc: ---" && cat ~/.zshrc
+```
+If a non-empty `~/.zshrc` already exists AND oh-my-zsh is missing, **capture its contents now** — the OMZ installer will move it to `~/.zshrc.pre-oh-my-zsh` and write a fresh template. You'll need to merge user content back afterward. Show the user what will be preserved.
 
 **Catppuccin Mocha — Ghostty:**
 ```bash
@@ -136,23 +149,10 @@ This will prompt for sudo. Tell the user to expect a password prompt.
 The macOS Keyboard → Modifier Keys setting writes a per-keyboard remap to `NSGlobalDomain` under a key derived from the keyboard's USB-style vendor and product IDs. We replicate that exact write so it's a real persistent setting, not a runtime tool.
 
 Steps:
-1. **Identify the built-in keyboard.** On Apple Silicon, query the HID registry:
-   ```bash
-   ioreg -p IOHID -l -w 0 | awk '
-     /Apple Internal Keyboard|Apple Inc. Internal Keyboard/ {found=1}
-     found && /"VendorID" =/ {gsub(/[^0-9]/, "", $3); v=$3}
-     found && /"ProductID" =/ {gsub(/[^0-9]/, "", $3); p=$3; print v" "p; exit}
-   '
-   ```
-   If that doesn't return values, fall back to inspecting the full output:
-   ```bash
-   ioreg -p IOHID -l -w 0 | less
-   ```
-   and locate the "Apple Internal Keyboard" entry by hand. Confirm the vendor/product with the user before writing.
 
-2. **Write the remap.** With vendor and product captured into shell variables:
+1. **Write the remap** using the `0-0-0` key (Apple Silicon built-in keyboard):
    ```bash
-   defaults -currentHost write -g "com.apple.keyboard.modifiermapping.${VENDOR}-${PRODUCT}-0" -array '
+   defaults -currentHost write -g "com.apple.keyboard.modifiermapping.0-0-0" -array '
      {
        HIDKeyboardModifierMappingSrc = 30064771129;
        HIDKeyboardModifierMappingDst = 30064771296;
@@ -162,9 +162,37 @@ Steps:
    - `30064771129` = `0x700000039` = HID usage for Caps Lock
    - `30064771296` = `0x7000000E0` = HID usage for Left Control
 
+2. **Verify the readback:**
+   ```bash
+   defaults -currentHost read -g com.apple.keyboard.modifiermapping.0-0-0
+   ```
+   Should show the Src/Dst pair above.
+
 3. **Tell the user to log out and back in** (or reboot) for the remap to apply. macOS reads this setting at login.
 
-This change is scoped to the specific built-in keyboard by vendor+product ID, so external keyboards keep their default Caps Lock behavior.
+The `0-0-0` key is scoped to devices reporting VendorID=0/ProductID=0, which on Apple Silicon means the built-in keyboard only — external USB/Bluetooth keyboards report real IDs and keep their default Caps Lock behavior.
+
+**When `0-0-0` isn't right.** The right defaults key depends on what IDs macOS sees for the keyboard the user is targeting. Try these in order:
+
+1. **Intel Mac** (`uname -m` = `x86_64`): the built-in keyboard reports real USB IDs. Query them:
+   ```bash
+   ioreg -p IOUSB -c IOHIDDevice -r -l | grep -B 5 "Apple Internal Keyboard" | grep -E '"(idVendor|idProduct)"'
+   ```
+   Then write to `com.apple.keyboard.modifiermapping.<vendor>-<product>-0`.
+
+2. **External keyboard the user wants to remap too.** Find its IDs via `hidutil list` (look at the `VendorID` and `ProductID` columns for the keyboard's row), then write a second `modifiermapping.<vendor>-<product>-0` key for it.
+
+3. **Apple Silicon but `0-0-0` didn't take effect after logout/login.** Some Apple Silicon models surface non-zero IDs for the SPI keyboard. Confirm by setting the remap once via System Settings (System Settings → Keyboard → Keyboard Shortcuts → Modifier Keys), then ask the user to read back *all* existing modifier mapping keys:
+   ```bash
+   defaults -currentHost read -g | grep -A 5 modifiermapping
+   ```
+   The key macOS just wrote is the one to use programmatically.
+
+4. **Test before persisting.** `hidutil property --set` applies a remap at runtime without touching defaults (it resets on reboot). Useful for confirming the *intent* works before figuring out the right persistence key:
+   ```bash
+   hidutil property --set '{"UserKeyMapping":[{"HIDKeyboardModifierMappingSrc":0x700000039,"HIDKeyboardModifierMappingDst":0x7000000E0}]}'
+   ```
+   If that makes Caps Lock behave as Control immediately, you know the mapping itself is correct — only the persistence key is in question.
 
 #### Natural scrolling off
 
@@ -199,6 +227,14 @@ defaults write NSGlobalDomain InitialKeyRepeat -int 15
 
 Takes effect per-app on next launch.
 
+#### Git `st` alias
+
+```bash
+git config --global alias.st status
+```
+
+Writes `[alias] st = status` to `~/.gitconfig`. Takes effect immediately. If the user already has a different `alias.st` (e.g. `status -sb`), show them the existing value and ask before overwriting.
+
 #### Google Chrome
 
 ```bash
@@ -209,17 +245,28 @@ If brew isn't installed, offer to install it first (same as the companion skill)
 
 #### oh-my-zsh
 
+Use the `--unattended` flag so the installer doesn't try to `exec zsh` (which hangs in non-TTY contexts) or prompt for a shell change:
+
 ```bash
-sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/HEAD/tools/install.sh)"
+sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/HEAD/tools/install.sh)" "" --unattended
 ```
 
-The installer is interactive — it asks whether to change the default shell to zsh. On modern macOS the default is already zsh, so it's a no-op confirmation. The installer also backs up the existing `~/.zshrc` to `~/.zshrc.pre-oh-my-zsh` and writes a new one.
+The installer backs up any existing `~/.zshrc` to `~/.zshrc.pre-oh-my-zsh` and writes a fresh OMZ template in its place.
 
-**Important:** if the companion skill ([[dloffre-claude-setup]]) has already added aliases to `~/.zshrc`, the oh-my-zsh installer will move them into the backup file. After install, re-append the aliases (or merge them back from the backup). To avoid this, install oh-my-zsh *before* running the companion skill on a fresh machine.
+**Merge back user content after install.** Whether the prior `.zshrc` came from a manual edit or from the companion skill ([[dloffre-claude-setup]]), the OMZ installer wipes it. After install:
 
-If the user is running both skills together, recommend this order:
-1. `dloffre-macos-setup` first (oh-my-zsh writes a fresh `.zshrc`)
-2. `dloffre-claude-setup` second (appends aliases to the oh-my-zsh-managed file)
+1. Diff the backup against the new template to identify user-added content (PATH exports, aliases, sourced files, etc.):
+   ```bash
+   diff ~/.zshrc.pre-oh-my-zsh ~/.zshrc
+   ```
+2. Append the user lines back to the new `~/.zshrc`, near the bottom (after `source $ZSH/oh-my-zsh.sh`). Use a comment header like `# Restored from ~/.zshrc.pre-oh-my-zsh` so it's obvious what came from where.
+3. Smoke-test with `zsh -i -c 'echo ok'` before declaring success.
+
+If the user is running both skills together, the recommended order is:
+1. `dloffre-macos-setup` first (installs OMZ, writes fresh `.zshrc`)
+2. `dloffre-claude-setup` second (appends its aliases to the OMZ-managed file, so nothing gets clobbered)
+
+But the merge step above means either order will work on a partially-configured machine — it's just slightly less hassle to do macos-setup first.
 
 #### Catppuccin Mocha — Ghostty
 
