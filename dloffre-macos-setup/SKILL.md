@@ -21,7 +21,7 @@ The target machine might be brand new, partially configured, or fully set up. Sa
 | `git st` alias for `git status` | `git config --global alias.st status` |
 | Google Chrome | `brew install --cask google-chrome` |
 | oh-my-zsh | Official curl installer |
-| Catppuccin Mocha — Ghostty | `theme = catppuccin-mocha` in `~/.config/ghostty/config` |
+| Catppuccin Mocha — Ghostty | `theme = Catppuccin Mocha` in `~/.config/ghostty/config` |
 | Catppuccin Mocha — zsh-syntax-highlighting | Overlay from `catppuccin/zsh-syntax-highlighting` |
 | Catppuccin Mocha — oh-my-zsh prompt | Decided at apply time (see below) |
 
@@ -51,7 +51,9 @@ On Apple Silicon, the built-in keyboard sits on the SPI bus and reports `VendorI
    ```bash
    defaults -currentHost read -g com.apple.keyboard.modifiermapping.0-0-0 2>/dev/null
    ```
-   A correctly-configured remap will show an array where `HIDKeyboardModifierMappingSrc = 30064771129` (0x700000039, Caps Lock) maps to `HIDKeyboardModifierMappingDst = 30064771296` (0x7000000E0, Left Control). No output means no remap is set.
+   A correctly-configured remap will show an array where `HIDKeyboardModifierMappingSrc = 30064771129` (0x700000039, Caps Lock) maps to `HIDKeyboardModifierMappingDst = 30064771300` (0x7000000E4, Right Control — what macOS's own GUI writes when you pick "Control"). No output means no remap is set.
+
+   Older versions of this skill wrote `30064771296` (0x7000000E0, Left Control). If you see that value, it was set by an earlier run of this skill — overwrite it with the Right Control value to match the GUI.
 
 **Natural scrolling:**
 ```bash
@@ -99,7 +101,7 @@ If a non-empty `~/.zshrc` already exists AND oh-my-zsh is missing, **capture its
 ```bash
 grep -E "^theme\s*=" ~/.config/ghostty/config 2>/dev/null
 ```
-Should contain `theme = catppuccin-mocha`.
+Should contain `theme = Catppuccin Mocha` (note the capitalization and space — Ghostty's bundled theme name, not a kebab-case slug).
 
 **Catppuccin Mocha — zsh-syntax-highlighting overlay:**
 ```bash
@@ -155,20 +157,28 @@ Steps:
    defaults -currentHost write -g "com.apple.keyboard.modifiermapping.0-0-0" -array '
      {
        HIDKeyboardModifierMappingSrc = 30064771129;
-       HIDKeyboardModifierMappingDst = 30064771296;
+       HIDKeyboardModifierMappingDst = 30064771300;
      }
    '
    ```
    - `30064771129` = `0x700000039` = HID usage for Caps Lock
-   - `30064771296` = `0x7000000E0` = HID usage for Left Control
+   - `30064771300` = `0x7000000E4` = HID usage for Right Control
 
-2. **Verify the readback:**
+   We write **Right Control** (0xE4) rather than Left Control (0xE0) because that's what macOS's own System Settings → Modifier Keys GUI writes when you pick "Control" on macOS Tahoe (26.x). For any common shortcut (Ctrl-C, Ctrl-A, etc.) the distinction is invisible, but matching the GUI keeps the value stable if the user later inspects or edits it through System Settings.
+
+2. **Apply the remap at runtime** so it takes effect in the current session — on macOS 26+, the `defaults` write alone is NOT picked up by `loginwindow` until logout/login, so without this step the user has to reboot to see Caps Lock behave as Control:
+   ```bash
+   hidutil property --set '{"UserKeyMapping":[{"HIDKeyboardModifierMappingSrc":0x700000039,"HIDKeyboardModifierMappingDst":0x7000000E4}]}'
+   ```
+   This is a runtime-only mapping (resets on reboot), but combined with the persistent `defaults` write above it gives both immediate effect and persistence.
+
+3. **Verify the readback:**
    ```bash
    defaults -currentHost read -g com.apple.keyboard.modifiermapping.0-0-0
    ```
    Should show the Src/Dst pair above.
 
-3. **Tell the user to log out and back in** (or reboot) for the remap to apply. macOS reads this setting at login.
+4. **Tell the user the remap is active now** (thanks to step 2) and that the `defaults` write means it will persist after reboot too.
 
 The `0-0-0` key is scoped to devices reporting VendorID=0/ProductID=0, which on Apple Silicon means the built-in keyboard only — external USB/Bluetooth keyboards report real IDs and keep their default Caps Lock behavior.
 
@@ -190,7 +200,7 @@ The `0-0-0` key is scoped to devices reporting VendorID=0/ProductID=0, which on 
 
 4. **Test before persisting.** `hidutil property --set` applies a remap at runtime without touching defaults (it resets on reboot). Useful for confirming the *intent* works before figuring out the right persistence key:
    ```bash
-   hidutil property --set '{"UserKeyMapping":[{"HIDKeyboardModifierMappingSrc":0x700000039,"HIDKeyboardModifierMappingDst":0x7000000E0}]}'
+   hidutil property --set '{"UserKeyMapping":[{"HIDKeyboardModifierMappingSrc":0x700000039,"HIDKeyboardModifierMappingDst":0x7000000E4}]}'
    ```
    If that makes Caps Lock behave as Control immediately, you know the mapping itself is correct — only the persistence key is in question.
 
@@ -274,14 +284,16 @@ Set Ghostty's theme to the bundled Catppuccin Mocha. Ghostty ships all four Catp
 
 ```bash
 mkdir -p ~/.config/ghostty
-# Append theme = catppuccin-mocha if not already present
+# Append theme = Catppuccin Mocha if not already present
 if ! grep -q "^theme\s*=" ~/.config/ghostty/config 2>/dev/null; then
-  echo "theme = catppuccin-mocha" >> ~/.config/ghostty/config
+  echo "theme = Catppuccin Mocha" >> ~/.config/ghostty/config
 else
   # Existing theme line — show diff and ask before overwriting
   echo "Existing theme line found in ~/.config/ghostty/config — confirm before changing."
 fi
 ```
+
+The theme name is `Catppuccin Mocha` exactly — Ghostty's bundled themes use display names (capital letters, spaces), not kebab-case. Listing `/Applications/Ghostty.app/Contents/Resources/ghostty/themes/` confirms the exact filenames if in doubt.
 
 Restart Ghostty (or open a new window) for the theme to apply.
 
