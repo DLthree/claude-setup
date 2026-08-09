@@ -149,6 +149,7 @@ Install plugins using Claude Code's plugin system. The desired plugins:
 - `telegram` from claude-plugins-official
 - `frontend-design` from claude-plugins-official
 - `superpowers` from claude-plugins-official
+- `mattpocock-skills` from claude-plugins-official (Matt Pocock's skills)
 
 Plugin installation happens via `/plugin` commands inside Claude Code. If running from within a Claude Code session, execute these directly. If not, tell the user which commands to run.
 
