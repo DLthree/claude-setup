@@ -35,4 +35,4 @@ Each skill audits the current state, shows a plan, and applies only what's missi
 - **Statusline** — custom status bar showing model, branch, context usage, session time
 - **Settings.json** — merges preferred keys (statusLine, model, plugins, marketplaces) with existing config
 - **CLAUDE.md** — global development standards (philosophy, code quality, workflow rules)
-- **Plugins** — agent-browser, skill-creator, telegram, frontend-design, superpowers
+- **Plugins** — agent-browser, skill-creator, telegram, frontend-design, mattpocock-skills
