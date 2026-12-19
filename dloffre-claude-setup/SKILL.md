@@ -31,6 +31,7 @@ Also check: `ghostty` (look for `/Applications/Ghostty.app` or `command -v ghost
 - `~/.claude/settings.json` exists and its contents
 - `~/.claude/CLAUDE.md` exists and its contents
 - `~/.claude/statusline.sh` exists
+- `~/.local/bin/serve` exists and is executable (`command -v serve`)
 
 **Plugins** — check `~/.claude/plugins/installed_plugins.json` for what's currently installed.
 
@@ -55,6 +56,7 @@ Show the user a clear summary organized by category:
 - settings.json: will merge 3 new keys (statusLine, model, anthropic-agent-skills marketplace)
 - CLAUDE.md: will install (no existing file)
 - statusline.sh: will install
+- serve: will install to ~/.local/bin
 
 ### Plugins
 - [ ] agent-browser (will install)
@@ -110,6 +112,31 @@ chmod +x ~/.claude/statusline.sh
 ```
 
 The statusline script is bundled at `references/statusline.sh` in this skill's directory. Read it from there.
+
+#### serve
+
+A replacement for `python3 -m http.server`. Install it onto PATH:
+
+```bash
+install -m 755 <skill-dir>/references/serve.py ~/.local/bin/serve
+```
+
+Confirm `~/.local/bin` is on PATH; add it to `~/.zshrc` if not.
+
+Use `serve` instead of `python3 -m http.server` everywhere — sharing images or
+pages over the LAN, previewing a build, serving video. The stdlib server sends
+no cache headers, so a regenerated file keeps showing its old version in the
+browser with nothing to show for it server-side. `serve` sends a strong ETag
+with `Cache-Control: no-cache`, so the browser revalidates and gets a `304` when
+nothing changed and the new bytes when something did. It also binds `0.0.0.0`,
+prints the LAN URL, auto-serves `gallery.html`/`index.html`, and supports
+`Range` requests so video seeking works.
+
+```bash
+serve                  # cwd on port 8000
+serve 8777             # cwd on a given port
+serve outputs 8777     # a directory on a given port
+```
 
 #### Settings.json
 
